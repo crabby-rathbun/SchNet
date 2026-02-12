@@ -10,7 +10,8 @@ class EarlyStopping:
                  train_loss, train_errors, val_loss, val_errors, summary_fn,
                  validation_batches, global_step,
                  save_interval=1000,
-                 validation_interval=1000, summary_interval=1000):
+                 validation_interval=1000, summary_interval=1000,
+                 patience=5):
         self.output_dir = output_dir
         self.model = model
         self.train_op = train_op
@@ -24,6 +25,7 @@ class EarlyStopping:
         self.validation_interval = validation_interval
         self.save_interval = save_interval
         self.summary_interval = summary_interval
+        self.patience = patience
 
         self.chkpt_dir = os.path.join(output_dir, 'chkpoints')
         self.chkpts = os.path.join(output_dir, 'chkpoints', 'chkpoints')
@@ -51,6 +53,9 @@ class EarlyStopping:
         self.saver = tf.train.Saver()
         self.val_writer = tf.summary.FileWriter(self.val_dir)
         self.start_iter = 0
+
+        # Track steps without improvement for early stopping
+        self.steps_without_improvement = 0
 
     def train(self, sess, coord, max_steps):
         self.train_writer = tf.summary.FileWriter(self.train_dir,
@@ -102,9 +107,21 @@ class EarlyStopping:
                 if vloss < self.best_loss:
                     self.best_loss = vloss
                     self.best_step = step
+                    self.steps_without_improvement = 0
                     np.savez(self.loss_path, loss=self.best_loss,
                              step=self.best_step)
                     self.model.save(sess, self.models_dir, global_step=step)
+                else:
+                    self.steps_without_improvement += 1
+                    print('Validation loss did not improve. '
+                          'Steps without improvement: {}/{}'.format(
+                              self.steps_without_improvement, self.patience))
+                    if self.steps_without_improvement >= self.patience:
+                        print('Early stopping triggered after {} steps. '
+                              'Best validation loss: {:.6f} at step {}'.format(
+                                  step, self.best_loss, self.best_step))
+                        coord.request_stop()
+                        break
 
             if step % self.save_interval == 0:
                 self.saver.save(sess, self.chkpts, global_step=step)
